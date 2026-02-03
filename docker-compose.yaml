@@ -98,13 +98,13 @@ services:
         restart: true
     healthcheck:
       test: [ "CMD-SHELL", "/etc/healthcheck.sh" ]
-      interval: 5s
-      timeout: 4s
-      retries: 5
-      start_period: 10s
+      interval: 3s
+      timeout: 2s
+      retries: 3
+      start_period: 5s
     restart: on-failure
-    labels:
-      - autoheal=true
+#    labels:
+#      - autoheal=true
     volumes:
       - ./services/task-service/categories.json:/etc/task-service/categories.json:ro
       - ./deploy/scripts/probes.sh:/etc/healthcheck.sh:ro

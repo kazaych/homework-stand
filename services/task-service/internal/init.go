@@ -62,9 +62,18 @@ func (a *App) initStorages(ctx context.Context) error {
 		a.storages = storage.NewRegistry(a.pool)
 	}
 
-	// TODO: тут я хочу убедиться,что данные по категориям успешно инициализированы.
-	//  После этого приложение может стартовать
-	// Но какому типу пробы подходит эта задача?
+	catLoadDone := make(chan struct{})
+	go func() {
+		err := a.storages.Category.LoadCategories(ctx, config.Instance().Categories.FilePath)
+		if err != nil {
+			slog.Error(fmt.Sprintf("error while loading categories: %s", err.Error()))
+		}
+		close(catLoadDone)
+	}()
+	<-catLoadDone
+
+	// Но какому типу пробы подходит эта задача? - readyness
+
 	return nil
 }
 
@@ -173,11 +182,26 @@ func (a *App) initHealthCheck(_ context.Context) error {
 		return fmt.Errorf("application is not statred yet")
 	})
 
+	a.healthCheck.AddReadinessCheck("storage_init_done", func() error {
+		if a.storages.Category.IsLoaded() {
+			return nil
+		}
+		return fmt.Errorf("application haven`t load storage yet")
+	})
+
+	a.healthCheck.AddReadinessCheck("cordon", func() error {
+		if !a.cordon {
+			return nil
+		}
+		return fmt.Errorf("application in cordon mode")
+	})
+
 	a.adminMux.Post("/cordon", func(writer http.ResponseWriter, request *http.Request) {
-		// TODO: как я могу вывести мой под из балансировки тут? Что делать?
+		a.cordon = true
+
 	})
 	a.adminMux.Post("/uncordon", func(writer http.ResponseWriter, request *http.Request) {
-		// TODO: как я могу ввести мой под в балансировку тут? Что делать?
+		a.cordon = false
 	})
 
 	a.healthCheck.AddReadinessCheck("termination", func() error {
@@ -189,6 +213,9 @@ func (a *App) initHealthCheck(_ context.Context) error {
 
 	// Почему мне нужен этот флажок?
 	// И зачем я его выставляю по завершению работы приложения?
+	// Для того чтобы было понятно что приложение завершается и скоро будет отключено,
+	// поэтому нужно чтобы оно не принимало уже соединения на себя и было выключено из балансировки.
+
 	a.publicCloser.Add(func() error {
 		slog.Warn(fmt.Sprintf("app got termination signal, graceful config timeout: %s",
 			config.Instance().Graceful.Timeout.String()))
